@@ -22932,7 +22932,11 @@ function guardarSeccion(id, sec) {
     ['entidad', 'tipo', 'estado', 'cuit', 'registro', 'encargada', 'referente', 'apodo', 'telefono', 'mail', 'driveLink', 'provincia'].forEach(k => { const v = g(k); if (v !== undefined) cambios[k] = v.trim(); });
   } else if (sec === 'repro') {
     ['reproTienen', 'reproFechaSol', 'repro3132Fecha', 'repro3132Exp', 'repro1780Fecha', 'repro1780Exp', 'reproComplFecha', 'reproAmparoFecha', 'reproAprobFecha'].forEach(k => { const v = g(k); if (v !== undefined) cambios[k] = v.trim(); });
-    const amp = gc('reproAmparo'); if (amp !== undefined) cambios.reproAmparo = amp;
+    // "¿Inició amparo?" es un <select> con valores "true"/"false". Se leía con
+    // .checked —resto de cuando era una casilla—, que en un select devuelve
+    // undefined, así que el cambio se descartaba y volvía a mostrarse "No".
+    const amp = g('reproAmparo');
+    if (amp !== undefined) cambios.reproAmparo = (amp === 'true' || amp === 'si' || amp === true);
   } else if (sec === 'pack') {
     ['packTipo', 'packSituacion', 'packEstadoTxt'].forEach(k => { const v = g(k); if (v !== undefined) cambios[k] = v.trim(); });
     const pvRaw = g('packVence');
