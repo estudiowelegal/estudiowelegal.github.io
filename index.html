@@ -1218,7 +1218,7 @@ body.inicio-kevin #panelInicioContactar,body.inicio-kevin #panelInicioPacks{disp
 .abo-kpi.usd::before{background:#2e7d32}
 .abo-kpi.neutral::before{background:var(--warn,#a86e17)}
 .abo-kpi.sello::before{background:var(--sello,#1b3a6b)}
-.wl-kpis{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.wl-kpis{grid-template-columns:repeat(2,1fr);max-width:760px}
 .abo-kpi.wl::before{background:#8a5a2b}
 .abo-kpi.wl .val{color:#8a5a2b}
 .pack-pct{font-size:10px;color:var(--tinta-suave);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -16668,7 +16668,7 @@ function renderCajaSoc() {
     const comMonto = comisionSocDe(m, dolar);
     const comChip = m.comisionPara ? ` <span class="chip-com">${esc(comSocNombre(m.comisionPara))}</span>` : '';
     const comLinea = (m.comisionPara && comMonto > 0) ? `<div class="com-linea">Comisión ${esc(comSocNombre(m.comisionPara))}: $ ${fmtNumStr(comMonto)}</div>` : (m.comisionPara && m.planId != null && Number(m.nroCuota) !== 1 ? `<div class="com-linea com-linea-info">Comisión ${esc(comSocNombre(m.comisionPara))} (imputada en la 1ª cuota)</div>` : '');
-    // Packs: se muestra cuánto quedó en societario y cuánto fue a la caja WE Legal
+    // Packs: se muestra lo que fue a la caja WE Legal (la parte societaria se ve en su propia caja)
     const rep = (typeof socReparto === 'function') ? socReparto(m) : null;
     const packChip = rep ? ` <span class="chip-pack">${esc(rep.pack.nombre)}</span>` : '';
     const packLinea = rep
@@ -16830,10 +16830,7 @@ function renderWeLegal(){
       <div class="sub">${w.n} cobro${w.n !== 1 ? 's' : ''} de packs · ${mesLargo(mes)}</div></div>
     <div class="abo-kpi usd"><div class="lbl">Entró a WE Legal (dólares)</div>
       <div class="val">u$s ${fmtNumStr(Math.round(w.usd))}</div>
-      <div class="sub">${dolar > 0 ? 'total pesificado: $ ' + fmtNumStr(Math.round(pes)) : 'cargá el dólar para pesificar'}</div></div>
-    <div class="abo-kpi neutral"><div class="lbl">Quedó en societario</div>
-      <div class="val">$ ${fmtNumStr(Math.round(w.socArs))}</div>
-      <div class="sub">${w.socUsd ? 'u$s ' + fmtNumStr(Math.round(w.socUsd)) + ' · ' : ''}de los mismos cobros</div></div>`;
+      <div class="sub">${dolar > 0 ? 'total pesificado: $ ' + fmtNumStr(Math.round(pes)) : 'cargá el dólar para pesificar'}</div></div>`;
 
   const mini = document.getElementById('wlMini');
   if (mini) mini.textContent = w.n + ' cobro' + (w.n !== 1 ? 's' : '') + ' · ' + mesLargo(mes);
