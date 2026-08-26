@@ -928,6 +928,12 @@ body.locked .ofi-overlay,body.locked #causaDetalleOverlay{display:none !importan
 .aric-subtabs button{background:transparent;border:none;font-family:var(--f-ui);font-size:13px;font-weight:600;color:var(--tinta-suave);padding:9px 18px;border-radius:var(--radio-s);cursor:pointer;transition:.13s}
 .aric-subtabs button:hover{background:var(--papel);color:var(--tinta)}
 .aric-subtabs button.on{background:var(--sello);color:#fff}
+#inaCliOv .abo-reg-body{overflow-x:hidden}
+.tag.ina-vig,.tag.ina-novig{display:inline-block;font-size:9.5px;font-weight:700;padding:3px 9px;border-radius:5px;
+  text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;border:1px solid transparent}
+.tag.ina-vig{background:rgba(2,196,93,.14);color:#0a7a3d;border-color:rgba(2,196,93,.35)}
+.tag.ina-novig{background:#f1efe9;color:var(--tinta-suave);border-color:var(--filo)}
+#inaseTabs.aric-subtabs{border-top:1px solid var(--filo);border-radius:var(--radio)}
 /* Tiles métricas */
 .aric-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
 .aric-tile{background:var(--carta);border:1px solid var(--filo);border-radius:var(--radio);padding:15px 16px;cursor:pointer;transition:.14s;position:relative;overflow:hidden}
@@ -2853,6 +2859,9 @@ body.locked .app{margin-left:0}
         <div id="inicioFeria"></div>
       </div>
 
+      <!-- Tareas asignadas a la persona logueada -->
+      <div id="inicioMisTareas"></div>
+
       <!-- Vencimientos de los clientes a cargo, dentro de los 30 días -->
       <div id="inicioVencClientes"></div>
 
@@ -3003,7 +3012,7 @@ body.locked .app{margin-left:0}
               </select>
             </div>
             <div class="f-col" style="flex:1;min-width:170px;display:none" id="wrapLink"><label>Link de la audiencia</label><input id="tLink" placeholder="https://zoom.us/j/…"></div>
-            <div class="f-col" style="flex:0 0 150px"><label>Asignada a</label><input id="tAsignada" placeholder="Oriana, Sofía…" list="equipoList"></div>
+            <div class="f-col" style="flex:0 0 150px"><label>Asignada a</label><select id="tAsignada"></select></div>
             <button class="btn-primary" onclick="agregarEvento()">+ Agregar</button>
           </div>
           <label class="check-row" style="margin-top:10px;margin-bottom:0"><input type="checkbox" id="tGcal" onchange="guardarPrefGcal()"> Al guardar, abrir el evento prellenado en Google Calendar <span class="nota">Se abre una pestaña con todo cargado: un clic en «Guardar» y queda en tu calendario. Requiere fecha.</span></label>
@@ -3746,16 +3755,6 @@ body.locked .app{margin-left:0}
         </div>
       </div>
 
-      <div class="grid-caja-4" style="margin-top:16px">
-        <div class="panel">
-          <div class="panel-h"><h3>Aporte por pack</h3><span class="mini">qué pack trajo más plata este mes</span></div>
-          <div id="wlRankPack"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-h"><h3>Clientes que más aportaron</h3><span class="mini">ranking por cliente — parte de WE Legal</span></div>
-          <div id="wlRankCli"></div>
-        </div>
-      </div>
     </div>
   </div>
 </div>
@@ -4474,9 +4473,9 @@ body.locked .app{margin-left:0}
         <div class="doble-filete"></div>
         <div class="crm-mini-wrap"><span id="inaseMini" class="crm-mini"></span></div>
       </div>
-      <div class="abo-subtabs" id="inaseTabs">
-        <button class="on" data-inv="tramites" onclick="inaseIrVista('tramites')">Trámites</button>
-        <button data-inv="clientes" onclick="inaseIrVista('clientes')">Clientes</button>
+      <div class="aric-subtabs" id="inaseTabs">
+        <button class="on" data-inv="clientes" onclick="inaseIrVista('clientes')">Clientes</button>
+        <button data-inv="tramites" onclick="inaseIrVista('tramites')">Trámites</button>
       </div>
       <div id="inaseSubtabs" style="display:none"></div>
       <div id="inasePanel"></div>
@@ -5695,6 +5694,11 @@ function renderExpedientes() {
     (!ff || (e.fuero||'') === ff) &&
     (!fe || (fe === '__sin' ? !e.estadoProc : (e.estadoProc||'') === fe))
   );
+  filtrados.sort((a, b) => {
+    const oa = (a.orden === null || a.orden === undefined) ? Infinity : Number(a.orden);
+    const ob = (b.orden === null || b.orden === undefined) ? Infinity : Number(b.orden);
+    return oa - ob;
+  });
   grid.className = 'exp-grid';
   grid.removeAttribute('style');
   if (!filtrados.length) { grid.innerHTML = ''; empty.style.display = 'block'; return; }
@@ -6687,6 +6691,8 @@ function expedienteAFila(e) {
     texto_demanda: e.textoDemanda ?? null, texto_contestacion: e.textoContestacion ?? null,
     texto_apertura: e.textoApertura ?? null,
     estado_proc: e.estadoProc ?? null, sentencia_1ra: e.sentencia1ra ?? null,
+    // `orden` NO va acá a propósito: lo fija la base y el cliente solo lo lee.
+    // Si viajara en el upsert, una copia vieja en memoria pisaría el valor real.
     partes: e.partes || [] };
 }
 function filaAExpediente(f) {
@@ -6694,6 +6700,7 @@ function filaAExpediente(f) {
     rol: f.rol, creado: f.creado, jurisdiccion: f.jurisdiccion, textoDemanda: f.texto_demanda,
     textoContestacion: f.texto_contestacion, textoApertura: f.texto_apertura,
     estadoProc: f.estado_proc || '', sentencia1ra: f.sentencia_1ra || '',
+    orden: (f.orden === null || f.orden === undefined) ? null : Number(f.orden),
     partes: f.partes || [] };
 }
 function pagoAFila(p) {
@@ -6738,6 +6745,8 @@ var SB_TIENE_ABO_CLI = false;
 var SB_TIENE_ABO_EXTRAS = false;
 var SB_TIENE_ARIC_DOCS = false;   // aric_licencias.docs (jsonb)
 var SB_TIENE_INA_DRIVE = false;   // inase_clientes.drive (text)
+var SB_TIENE_INA_VIG   = false;   // inase_clientes.vigente (bool)
+var SB_TIENE_EXP_ORDEN = false;   // expedientes.orden (int)
 function clienteAFila(c) {
   const f = {
     id: c.id, entidad: c.entidad || '', tipo: c.tipo || null, estado: c.estado || null,
@@ -6946,6 +6955,10 @@ async function __sbCargarTodoInterno() {
       SB_TIENE_ARIC_DOCS = true;
     if (sbTiene(rInaCli, 'drive'))
       SB_TIENE_INA_DRIVE = true;
+    if (sbTiene(rInaCli, 'vigente'))
+      SB_TIENE_INA_VIG = true;
+    if (sbTiene(rExp, 'orden'))
+      SB_TIENE_EXP_ORDEN = true;
     try {
       const rCom = await sbSelect('com_manual').catch(() => null);
       if (Array.isArray(rCom)) { CS_COM = rCom.map(filaAComManual); saveComManual(); }
@@ -13621,6 +13634,7 @@ function renderInicio() {
     ? `<div class="banner-feria">🏛 Rige la <strong>&nbsp;${esc(feriaHoy.nombre)}&nbsp;</strong> (${formatFechaCorta(feriaHoy.desde)} – ${formatFechaCorta(feriaHoy.hasta)}): los plazos procesales están suspendidos salvo habilitación.</div>`
     : '';
 
+  try { misTareasPanel(); } catch(e) {}
   try { vencPanelInicio(); } catch(e) {}
 
   try { renderGastosPendientes(); } catch(e){}
@@ -13952,11 +13966,38 @@ function limpiarFormEvento() {
   if (g) g.checked = appStore.getItem(GCAL_PREF_KEY) === '1';
   renderEquipoDatalist();
 }
+// Personas a las que se puede asignar: las de la tabla `usuarios` que estén activas.
+// Si la tabla todavía no cargó, se cae en la lista vieja del archivo.
+function equipoAsignable() {
+  const filas = (typeof usuariosFilas === 'function') ? usuariosFilas() : [];
+  const act = filas.filter(u => u.activo !== false && !esCuentaSistema(u.usuario));
+  if (act.length) return act.map(u => ({ slug: u.usuario, nombre: (u.nombre || u.usuario).trim() }));
+  return Object.keys(USUARIOS)
+    .filter(s => !esCuentaSistema(s))
+    .map(s => ({ slug: s, nombre: (USUARIOS[s].nombre || s).trim() }));
+}
+// El valor guardado sigue siendo el NOMBRE, para no romper las tareas ya cargadas
+// ni la coincidencia tolerante que usa "Esta semana".
 function renderEquipoDatalist() {
-  const dl = document.getElementById('equipoList');
-  if (!dl) return;
-  const nombres = [...new Set(TAREAS.map(t => (t.asignada||'').trim()).filter(Boolean))].sort();
-  dl.innerHTML = nombres.map(n => `<option value="${esc(n)}">`).join('');
+  const sel = document.getElementById('tAsignada');
+  if (!sel) return;
+  const actual = sel.value || '';
+  const gente = equipoAsignable().sort((a,b) => a.nombre.localeCompare(b.nombre, 'es'));
+  // Solo el equipo real. Los nombres sueltos de tareas viejas no se ofrecen:
+  // eran restos de cuando el campo era texto libre.
+  sel.innerHTML = '<option value="">Sin asignar</option>'
+    + gente.map(g => `<option value="${esc(g.nombre)}">${esc(g.nombre)}</option>`).join('');
+  if (actual) sel.value = actual;
+}
+// ¿Esta tarea es de la persona logueada? A diferencia de "Esta semana", acá el
+// corte es estricto: una tarea sin asignar no es de nadie y no aparece en ningún
+// inicio, y la asignada a otro tampoco.
+function tareaEsMia(t) {
+  const u = (typeof usuarioActual === 'function') ? usuarioActual() : null;
+  if (!u) return false;
+  const mio = (typeof usuarioNombre === 'function' ? usuarioNombre(u) : '').trim().toUpperCase();
+  const a = (t.asignada || '').trim().toUpperCase();
+  return !!a && !!mio && a === mio;
 }
 function agregarEvento() {
   const tipo = document.getElementById('tTipo').value;
@@ -13968,7 +14009,7 @@ function agregarEvento() {
     id: Date.now(), tipo, titulo, fecha,
     hora: document.getElementById('tHora').value || '',
     prio: tipo === 'tarea' ? (document.getElementById('tPrio').value || 'media') : '',
-    asignada: document.getElementById('tAsignada').value.trim(),
+    asignada: (document.getElementById('tAsignada').value || '').trim(),
     modalidad: tipo === 'audiencia' ? document.getElementById('tModalidad').value : '',
     link: tipo === 'audiencia' ? document.getElementById('tLink').value.trim() : '',
     done: false
@@ -13984,7 +14025,9 @@ function agregarEvento() {
 }
 function toggleTarea(id) {
   const t = TAREAS.find(x => x.id === id);
-  if (t) { t.done = !t.done; saveTareas(); renderTareas(); renderAudiencias(); }
+  if (!t) return;
+  t.done = !t.done; saveTareas(); renderTareas(); renderAudiencias();
+  try { renderInicio(); } catch(e) {}
 }
 function eliminarTarea(id) {
   TAREAS = TAREAS.filter(x => x.id !== id);
@@ -16867,32 +16910,6 @@ function renderWeLegal(){
         </tr></tfoot>`;
   }
 
-  // Rankings: por pack y por cliente, siempre sobre la parte de WE Legal
-  const filaRank = (r, i, max) => `
-    <div class="rank-item">
-      <span class="rank-pos">${i + 1}</span>
-      <div style="flex:1;min-width:0">
-        <div class="rank-nombre">${esc(r.nombre)}</div>
-        <div class="rank-barra"><i style="width:${Math.max(4, Math.round(r.clave / max * 100))}%"></i></div>
-      </div>
-      <span class="rank-monto">${r.ars ? '$ ' + fmtNumStr(Math.round(r.ars)) : ''}${r.ars && r.usd ? ' · ' : ''}${r.usd ? 'u$s ' + fmtNumStr(Math.round(r.usd)) : ''}</span>
-    </div>`;
-  const pintaRank = (id, arr) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const orden = arr.map(x => ({ ...x, clave: x.ars + x.usd * (dolar || 1) })).sort((a,b)=> b.clave - a.clave);
-    const max = orden.length ? orden[0].clave : 1;
-    el.innerHTML = orden.length ? orden.slice(0,8).map((r,i)=> filaRank(r,i,max)).join('')
-      : '<div class="panel-empty">Sin cobros de packs este mes.</div>';
-  };
-  pintaRank('wlRankPack', w.porPack);
-  const porCli = {};
-  w.filas.forEach(f => {
-    const k = (f.mov.contraparte || '').trim() || '(sin cliente)';
-    porCli[k] = porCli[k] || { nombre: k, ars: 0, usd: 0 };
-    if (f.moneda === 'USD') porCli[k].usd += f.wl; else porCli[k].ars += f.wl;
-  });
-  pintaRank('wlRankCli', Object.values(porCli));
   wlPintarPropios(w, mes);
   try { renderReuCaja('welegal', mes, { tabla:'reuWlTabla', vacia:'reuWlVacia', mini:'reuWlMini' }); } catch(e) {}
 }
@@ -20035,7 +20052,7 @@ function inaseTagClase(v){
 // Padrón propio, sin mezclar con el CRM general. Una ficha por persona con sus
 // datos de contacto, credenciales de INASE y el historial de servicios con el año.
 let INA_CLI = [], INA_TRA = [];
-let INASE_VISTA = 'tramites', INA_Q = '', INA_FICHA = null;
+let INASE_VISTA = 'clientes', INA_Q = '', INA_FICHA = null;
 const INA_TIPOS = ['Renovación anual','Alta / inscripción','Cambio de ingeniero','Agrega predio','Traslado de predio'];
 const INA_CATS = ['A','B','C','D','E','F','G','H'];
 // Un cliente puede tener varias categorías a la vez: se guardan separadas por coma
@@ -20044,6 +20061,8 @@ function inaCats(v){
   return String(v || '').split(/[,\s/]+/).map(x => x.trim().toUpperCase()).filter(x => INA_CATS.includes(x));
 }
 function inaCatsTxt(v){ return inaCats(v).join(', '); }
+// El régimen del INASE no es anual: la vigencia se marca y se saca a mano.
+function inaVigente(c){ return !!c && !!c.vigente; }
 const INA_CLI_KEY = 'jc-inase-cli-v1', INA_TRA_KEY = 'jc-inase-tra-v1';
 
 function loadInaseCli(){
@@ -20059,6 +20078,7 @@ function inaCliFila(c){
            personeria:c.personeria||null, alias:c.alias||null, notas:c.notas||null,
            servicios: Array.isArray(c.servicios) ? c.servicios : [] };
   if (typeof SB_TIENE_INA_DRIVE !== 'undefined' && SB_TIENE_INA_DRIVE) f.drive = c.drive || null;
+  if (typeof SB_TIENE_INA_VIG !== 'undefined' && SB_TIENE_INA_VIG) f.vigente = !!c.vigente;
   return f;
 }
 function inaTraFila(t){
@@ -20075,6 +20095,7 @@ function filaAInaCli(f){
   return { id:Number(f.id), nombre:f.nombre||'', telefono:f.telefono||'', mail:f.mail||'',
            usuario:f.usuario||'', password:f.password||'', categoria:f.categoria||'',
            personeria:f.personeria||'', alias:f.alias||'', notas:f.notas||'', drive:f.drive||'',
+           vigente: !!f.vigente,
            servicios: Array.isArray(f.servicios) ? f.servicios : [] };
 }
 
@@ -20150,10 +20171,10 @@ function renderInase(){
 // El buscador solo por texto no alcanza con 136 fichas: estos son los cortes que
 // se usan de verdad (categoría, personería, servicio contratado y año, si tiene
 // trámites cargados, y qué le falta a la ficha).
-var INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'' };
-function inaHayFiltros(){ return !!(INA_F.cat || INA_F.pers || INA_F.serv || INA_F.anio || INA_F.tram); }
+var INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'' };
+function inaHayFiltros(){ return !!(INA_F.cat || INA_F.pers || INA_F.serv || INA_F.anio || INA_F.tram || INA_F.vig); }
 function inaSetFiltro(k, v){ INA_F[k] = v || ''; __paginas['inase'] = 0; renderInaseClientes(); }
-function inaLimpiarFiltros(){ INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'' }; INA_Q = '';
+function inaLimpiarFiltros(){ INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'' }; INA_Q = '';
   __paginas['inase'] = 0; renderInaseClientes(); }
 function inaTramitesDe(c){ return INA_TRA.filter(t => String(t.clienteId) === String(c.id)); }
 function inaAniosServicio(){
@@ -20177,6 +20198,8 @@ function inaFiltrados(){
     const e = (t.estado||'Pendiente'); return e !== 'Finalizado' && e !== 'No renueva'; }));
   if (INA_F.tram === 'debe')     l = l.filter(c => inaTramitesDe(c).some(t =>
     [t.honEstado, t.vepEstado, t.ingEstado].some(x => x === 'Debe' || x === 'Parcial')));
+  if (INA_F.vig === 'si') l = l.filter(c => inaVigente(c));
+  if (INA_F.vig === 'no') l = l.filter(c => !inaVigente(c));
   return l.sort((a,b) => (a.nombre||'').toUpperCase().localeCompare((b.nombre||'').toUpperCase()));
 }
 function renderInaseClientes(){
@@ -20197,6 +20220,7 @@ function renderInaseClientes(){
       <div class="crm-main">
         <div class="crm-nombre"><span class="crm-ent">${esc(c.nombre)}</span>
           ${cats.map(x => `<span class="tag ac">Cat. ${x}</span>`).join('')}
+          ${inaVigente(c) ? `<span class="tag ina-vig">Inscripción vigente</span>` : ''}
           ${c.personeria ? `<span class="tag-enc">${esc(c.personeria)}</span>` : ''}
         </div>
         <div class="crm-sub">
@@ -20242,6 +20266,11 @@ function renderInaseClientes(){
         <option value="sin"     ${INA_F.tram==='sin'?'selected':''}>Sin trámites cargados</option>
         <option value="abierto" ${INA_F.tram==='abierto'?'selected':''}>Con trámite abierto</option>
         <option value="debe"    ${INA_F.tram==='debe'?'selected':''}>Con pagos pendientes</option>
+      </select>
+      <select class="${INA_F.vig?'activo':''}" onchange="inaSetFiltro('vig', this.value)">
+        <option value="">Inscripción: todas</option>
+        <option value="si" ${INA_F.vig==='si'?'selected':''}>Con inscripción vigente</option>
+        <option value="no" ${INA_F.vig==='no'?'selected':''}>Sin inscripción vigente</option>
       </select>
       ${inaHayFiltros() || INA_Q ? `<button class="crm-limpiar" onclick="inaLimpiarFiltros()">Limpiar filtros</button>` : ''}
     </div>
@@ -20315,9 +20344,14 @@ function renderInaseFicha(c){
           ${dato('Mail', c.mail)}
           ${dato('Categorías', inaCatsTxt(c.categoria))}
           ${dato('Personería', c.personeria)}
-          ${dato('Usuario INASE', c.usuario)}
+          <div class="crm-dato"><span>Inscripción</span><b>
+            <span class="tag ${inaVigente(c) ? 'ina-vig' : 'ina-novig'}">${inaVigente(c) ? 'Vigente' : 'No vigente'}</span>
+            <button class="ina-ojo" onclick="inaToggleVigente(${c.id})">${inaVigente(c) ? 'marcar como no vigente' : 'marcar como vigente'}</button></b></div>
+          <div class="crm-dato"><span>Usuario INASE</span><b>${c.usuario
+            ? `<span class="aric-chip" title="Clic para copiar" onclick="aricCopiar('${aricEsc(c.usuario)}',event)">${esc(c.usuario)}</span>`
+            : '—'}</b></div>
           <div class="crm-dato"><span>Contraseña</span><b>${c.password
-            ? `<span class="ina-pass" id="inaPass">••••••••</span> <button class="ina-ojo" onclick="inaVerPass(${c.id})">ver</button>`
+            ? `<span class="aric-chip" id="inaPass" title="Clic para copiar" onclick="aricCopiar('${aricEsc(c.password)}',event)">••••••••</span> <button class="ina-ojo" onclick="inaVerPass(${c.id})">ver</button>`
             : '—'}</b></div>
           ${c.alias ? dato('Otros nombres', c.alias) : ''}
           <div class="crm-dato"><span>Carpeta de Drive</span><b>${inaDriveDe(c)
@@ -20347,11 +20381,20 @@ function renderInaseFicha(c){
     </div>
   </div>`;
 }
+// Cambia la vigencia desde la propia ficha, sin abrir el editor.
+function inaToggleVigente(id){
+  const c = inaCliPorId(id); if (!c) return;
+  c.vigente = !c.vigente;
+  saveInaseCli(); sbPushInaCli(c);
+  inaRefrescarFicha(); renderInase();
+  try { aricToast(c.vigente ? 'Marcado como vigente' : 'Marcado como no vigente'); } catch(e){}
+}
 function inaVerPass(id){
   const c = inaCliPorId(id); const el = document.getElementById('inaPass');
   if (!c || !el) return;
   const oculto = el.textContent.indexOf('•') === 0;
   el.textContent = oculto ? c.password : '••••••••';
+  el.title = 'Clic para copiar';
   el.nextElementSibling.textContent = oculto ? 'ocultar' : 'ver';
 }
 // ── Trámites ──  campos calcados de la hoja "RENOVACIÓN ABRIL 2026 RES 121/2026"
@@ -20817,7 +20860,7 @@ function inaGuardarCliente(id){
   Object.assign(c, { nombre, telefono:g('icTel').trim(), mail:g('icMail').trim(),
     usuario:g('icUsu').trim(), password:g('icPass').trim(), categoria:cats,
     personeria:g('icPers'), alias:g('icAlias').trim(), notas:g('icNotas').trim(),
-    drive:g('icDrive').trim(), servicios });
+    drive:g('icDrive').trim(), servicios });   // `vigente` se cambia desde la ficha, no acá
   saveInaseCli(); sbPushInaCli(c);
   inaCerrarCli(); renderInase(); inaRefrescarFicha();
   try { aricToast(id != null ? 'Ficha actualizada' : 'Cliente agregado al padrón'); } catch(e){}
@@ -23426,6 +23469,37 @@ function vencBorrar(id, idx){
   refrescarFicha(id);
 }
 // ── Panel del inicio: lo que vence para la encargada que está mirando ──
+// Panel del inicio con lo que le asignaron a la persona logueada. Solo lo suyo:
+// las tareas sin asignar o de otro no entran acá. Desde el mismo panel se marca
+// como completada, que es lo que la saca de la vista.
+function misTareasPanel(){
+  const cont = document.getElementById('inicioMisTareas');
+  if (!cont) return;
+  const lista = (typeof TAREAS !== 'undefined' ? TAREAS : [])
+    .filter(t => (t.tipo || 'tarea') === 'tarea' && !t.done && tareaEsMia(t))
+    .slice()
+    .sort((a,b) => (!!a.fecha !== !!b.fecha) ? (a.fecha ? -1 : 1)
+                 : (a.fecha||'9999').localeCompare(b.fecha||'9999'));
+  if (!lista.length){ cont.innerHTML = ''; return; }
+  const hoy = hoyISO();
+  const vencidas = lista.filter(t => t.fecha && t.fecha < hoy).length;
+  cont.innerHTML = `
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-h"><h3>✔ Mis tareas</h3>
+        <span class="mini">${lista.length} pendiente${lista.length !== 1 ? 's' : ''}${vencidas ? ' · ' + vencidas + ' vencida' + (vencidas !== 1 ? 's' : '') : ''}</span></div>
+      <div class="venc-inicio">
+        ${lista.map(t => {
+          const atrasada = t.fecha && t.fecha < hoy;
+          return `<div class="venc-fila ${atrasada ? 'vencido' : ''}">
+            <div class="venc-fecha">${t.fecha ? fmtFechaCortaCRM(t.fecha) : '—'}</div>
+            <div class="venc-cli"><b>${esc(t.titulo || '')}</b><small>${t.prio ? 'Prioridad ' + esc(t.prio) : 'Sin fecha límite'}${t.hora ? ' · ' + esc(t.hora) : ''}</small></div>
+            <div class="venc-dias"><button class="abo-nuevo-btn" style="padding:5px 12px;font-size:12px" onclick="toggleTarea(${t.id})">Completar</button></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
 function vencPanelInicio(){
   const cont = document.getElementById('inicioVencClientes');
   if (!cont) return;
