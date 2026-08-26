@@ -929,10 +929,12 @@ body.locked .ofi-overlay,body.locked #causaDetalleOverlay{display:none !importan
 .aric-subtabs button:hover{background:var(--papel);color:var(--tinta)}
 .aric-subtabs button.on{background:var(--sello);color:#fff}
 #inaCliOv .abo-reg-body{overflow-x:hidden}
-.tag.ina-vig,.tag.ina-novig{display:inline-block;font-size:9.5px;font-weight:700;padding:3px 9px;border-radius:5px;
+.tag.ina-vig,.tag.ina-novig,.tag.ina-aric{display:inline-block;font-size:9.5px;font-weight:700;padding:3px 9px;border-radius:5px;
   text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;border:1px solid transparent}
 .tag.ina-vig{background:rgba(2,196,93,.14);color:#0a7a3d;border-color:rgba(2,196,93,.35)}
 .tag.ina-novig{background:#f1efe9;color:var(--tinta-suave);border-color:var(--filo)}
+.tag.ina-aric{background:#eef2f8;color:#1b3a6b;border-color:#c9d6e8}
+.tag.ina-aric.ok{background:rgba(2,196,93,.14);color:#0a7a3d;border-color:rgba(2,196,93,.35)}
 #inaseTabs.aric-subtabs{border-top:1px solid var(--filo);border-radius:var(--radio)}
 /* Tiles métricas */
 .aric-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
@@ -20063,6 +20065,56 @@ function inaCats(v){
 function inaCatsTxt(v){ return inaCats(v).join(', '); }
 // El régimen del INASE no es anual: la vigencia se marca y se saca a mano.
 function inaVigente(c){ return !!c && !!c.vigente; }
+
+// ── Cruce con ARICCAME ──
+// El padrón de INASE no tiene CUIT, así que la única llave es el nombre. Se compara
+// el nombre COMPLETO (palabras ordenadas, sin acentos, sin lo que va entre paréntesis
+// ni la forma societaria): una regla parcial engancharía "Ignacio" de ARICCAME con
+// "Juan Ignacio Alvarez" y "Jose Ignacio Leyra Badia" del padrón, que son otros.
+// Se miran nombre y alias, porque varias fichas figuran en ARICCAME por el alias.
+function inaClaveNom(s){
+  var t = String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  t = t.replace(/\(.*?\)/g, ' ')
+       .replace(/\b(srl|s\.?r\.?l\.?|sa|s\.?a\.?|sas|s\.?a\.?s\.?|cuit)\b/g, ' ')
+       .replace(/[^a-z0-9 ]/g, ' ');
+  return t.split(/\s+/).filter(Boolean).sort().join(' ');
+}
+// Todas las claves de una ficha de INASE: su nombre y cada alias separado por coma o barra.
+function inaClavesDe(c){
+  if (!c) return [];
+  var fuentes = [c.nombre].concat(String(c.alias || '').split(/[,/;]/));
+  var out = [];
+  fuentes.forEach(function(x){ var k = inaClaveNom(x); if (k && out.indexOf(k) < 0) out.push(k); });
+  return out;
+}
+// Fichas de ARICCAME que corresponden a este cliente de INASE.
+function inaAricDe(c){
+  if (typeof ARIC === 'undefined' || !Array.isArray(ARIC)) return [];
+  var claves = inaClavesDe(c);
+  if (!claves.length) return [];
+  return ARIC.filter(function(a){ return claves.indexOf(inaClaveNom(a.nombre)) >= 0; });
+}
+// Resumen para pintar: una entrada por licencia, más las fichas que todavía están
+// en documentación pendiente (cannabis sin licencia creada).
+function inaAricResumen(c){
+  var out = [];
+  inaAricDe(c).forEach(function(a){
+    var lics = a.licencias || [];
+    if (!lics.length){
+      out.push({ submodulo: a.submodulo || 'cannabis', tipo: 'Cannabis', estado: 'doc', nombre: a.nombre, id: a.id });
+      return;
+    }
+    lics.forEach(function(l){
+      out.push({ submodulo: a.submodulo || 'canamo', tipo: l.tipo || '', estado: l.estado || 'en_tramite',
+                 nombre: a.nombre, id: a.id, licId: l.id });
+    });
+  });
+  return out;
+}
+function inaTieneAric(c){ return inaAricResumen(c).length > 0; }
+// Etiqueta corta del estado, para las cápsulas
+var INA_ARIC_EST = { doc:'Documentación', en_tramite:'En trámite', a_subsanar:'A subsanar',
+                     aprobada:'Aprobada', rechazada:'Rechazada', cancelada:'Cancelada' };
 const INA_CLI_KEY = 'jc-inase-cli-v1', INA_TRA_KEY = 'jc-inase-tra-v1';
 
 function loadInaseCli(){
@@ -20171,10 +20223,10 @@ function renderInase(){
 // El buscador solo por texto no alcanza con 136 fichas: estos son los cortes que
 // se usan de verdad (categoría, personería, servicio contratado y año, si tiene
 // trámites cargados, y qué le falta a la ficha).
-var INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'' };
-function inaHayFiltros(){ return !!(INA_F.cat || INA_F.pers || INA_F.serv || INA_F.anio || INA_F.tram || INA_F.vig); }
+var INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'', aric:'' };
+function inaHayFiltros(){ return !!(INA_F.cat || INA_F.pers || INA_F.serv || INA_F.anio || INA_F.tram || INA_F.vig || INA_F.aric); }
 function inaSetFiltro(k, v){ INA_F[k] = v || ''; __paginas['inase'] = 0; renderInaseClientes(); }
-function inaLimpiarFiltros(){ INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'' }; INA_Q = '';
+function inaLimpiarFiltros(){ INA_F = { cat:'', pers:'', serv:'', anio:'', tram:'', vig:'', aric:'' }; INA_Q = '';
   __paginas['inase'] = 0; renderInaseClientes(); }
 function inaTramitesDe(c){ return INA_TRA.filter(t => String(t.clienteId) === String(c.id)); }
 function inaAniosServicio(){
@@ -20200,6 +20252,9 @@ function inaFiltrados(){
     [t.honEstado, t.vepEstado, t.ingEstado].some(x => x === 'Debe' || x === 'Parcial')));
   if (INA_F.vig === 'si') l = l.filter(c => inaVigente(c));
   if (INA_F.vig === 'no') l = l.filter(c => !inaVigente(c));
+  if (INA_F.aric === 'con') l = l.filter(c => inaTieneAric(c));
+  if (INA_F.aric === 'sin') l = l.filter(c => !inaTieneAric(c));
+  if (INA_F.aric === 'aprob') l = l.filter(c => inaAricResumen(c).some(x => x.estado === 'aprobada'));
   return l.sort((a,b) => (a.nombre||'').toUpperCase().localeCompare((b.nombre||'').toUpperCase()));
 }
 function renderInaseClientes(){
@@ -20221,6 +20276,11 @@ function renderInaseClientes(){
         <div class="crm-nombre"><span class="crm-ent">${esc(c.nombre)}</span>
           ${cats.map(x => `<span class="tag ac">Cat. ${x}</span>`).join('')}
           ${inaVigente(c) ? `<span class="tag ina-vig">Inscripción vigente</span>` : ''}
+          ${(function(){ const r = inaAricResumen(c); if (!r.length) return '';
+            const ap = r.filter(x => x.estado === 'aprobada').length;
+            const txt = ap ? 'ARICCAME · ' + ap + ' aprobada' + (ap !== 1 ? 's' : '')
+                           : 'ARICCAME · ' + INA_ARIC_EST[r[0].estado];
+            return `<span class="tag ina-aric${ap ? ' ok' : ''}">${txt}</span>`; })()}
           ${c.personeria ? `<span class="tag-enc">${esc(c.personeria)}</span>` : ''}
         </div>
         <div class="crm-sub">
@@ -20271,6 +20331,12 @@ function renderInaseClientes(){
         <option value="">Inscripción: todas</option>
         <option value="si" ${INA_F.vig==='si'?'selected':''}>Con inscripción vigente</option>
         <option value="no" ${INA_F.vig==='no'?'selected':''}>Sin inscripción vigente</option>
+      </select>
+      <select class="${INA_F.aric?'activo':''}" onchange="inaSetFiltro('aric', this.value)">
+        <option value="">ARICCAME: todos</option>
+        <option value="con"   ${INA_F.aric==='con'?'selected':''}>Con licencia ARICCAME</option>
+        <option value="aprob" ${INA_F.aric==='aprob'?'selected':''}>Con licencia aprobada</option>
+        <option value="sin"   ${INA_F.aric==='sin'?'selected':''}>Sin licencia ARICCAME</option>
       </select>
       ${inaHayFiltros() || INA_Q ? `<button class="crm-limpiar" onclick="inaLimpiarFiltros()">Limpiar filtros</button>` : ''}
     </div>
@@ -20371,6 +20437,19 @@ function renderInaseFicha(c){
           : '<div class="panel-empty">Sin servicios registrados.</div>'}
       </div>
     </div>
+    ${(function(){ const r = inaAricResumen(c);
+      return `<div class="panel" style="margin-top:14px">
+      <div class="panel-h"><h3>Licencias ARICCAME</h3><span class="mini">${r.length || 'sin licencias'}</span></div>
+      <div style="padding:12px 16px">
+        ${r.length ? `<div style="overflow-x:auto"><table class="tabla-caja">
+          <thead><tr><th>Módulo</th><th>Tipo</th><th>Estado</th><th>Figura como</th></tr></thead>
+          <tbody>${r.map(x => `<tr><td><b>${x.submodulo === 'cannabis' ? 'Cannabis' : 'Cáñamo'}</b></td>
+            <td>${esc(x.tipo)}</td>
+            <td><span class="tag ${x.estado === 'aprobada' ? 'ina-vig' : 'ina-novig'}">${INA_ARIC_EST[x.estado] || esc(x.estado)}</span></td>
+            <td>${esc(x.nombre)}</td></tr>`).join('')}</tbody></table></div>`
+          : '<div class="panel-empty">No figura en ARICCAME. El cruce es por nombre completo: si allá está cargado con otro nombre, no lo encuentra.</div>'}
+      </div>
+    </div>`; })()}
     <div class="panel" style="margin-top:14px">
       <div class="panel-h"><h3>Trámites cargados</h3>
         <span class="mini"><button class="abo-nuevo-btn" style="padding:5px 12px;font-size:12px" onclick="inaEditarTramite(null, ${c.id})">+ Nuevo trámite</button></span></div>
