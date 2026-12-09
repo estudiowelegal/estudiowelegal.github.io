@@ -3796,6 +3796,7 @@ button:disabled{cursor:not-allowed}
                 <option value="naza">Naza</option>
                 <option value="priscila">Priscila</option>
                 <option value="sofit">Sofi T</option>
+                <option value="ori">Ori</option>
                 <option value="sofig" hidden>Sofi G (ya no está)</option>
               </select></div>
             <div class="f-col"><div class="cuota-hint" id="csComisionHint" style="margin:0">La comisión se calcula sobre la venta total (menos gastos): cada 200 USD = $10.000. En planes de cuotas se imputa en la 1ª cuota, sobre el total del plan.</div></div>
@@ -3897,8 +3898,10 @@ button:disabled{cursor:not-allowed}
                 <select id="csComDetallePers" onchange="renderComisionesDetalle()">
                   <option value="">— Elegí una persona —</option>
                   <option value="naza">Naza</option>
-                  <option value="sofig">Sofi G</option>
+                  <option value="priscila">Priscila</option>
                   <option value="sofit">Sofi T</option>
+                  <option value="ori">Ori</option>
+                  <option value="sofig">Sofi G (ya no está)</option>
                 </select></div>
             </div>
             <div style="overflow-x:auto"><table class="tabla-caja" id="csComDetalleTabla"></table></div>
@@ -9579,6 +9582,16 @@ function netoCajaDatos(caja, ym){
              base: (l.base||0) * r.pct, comision: (l.comision||0) * r.pct,
              total: (l.total||0) * r.pct };
   }).filter(Boolean);
+  // Las comisiones que Ori cobra por ventas de societaria las paga la caja societaria
+  const oriSoc = (typeof comOriSocTotalMes === 'function') ? comOriSocTotalMes(ym) : 0;
+  if (oriSoc > 0){
+    if (caja === 'jud'){
+      const o = sueldos.find(s => s.id === 'ori');
+      if (o){ o.comision -= oriSoc; o.total -= oriSoc; }
+    } else if (caja === 'soc' && lineas.some(x => x.id === 'ori')){
+      sueldos.push({ id:'ori-soc', nombre:'Ori · comisiones de societario', pct:1, base:0, comision:oriSoc, total:oriSoc });
+    }
+  }
   const sueldosTot = sueldos.reduce((a,x)=> a + x.total, 0);
 
   let inArs = 0, inUsd = 0, gaArs = 0, gaUsd = 0, adelArs = 0, adelUsd = 0, det = [];
@@ -13070,8 +13083,18 @@ function aricDjVentana(d){
   const dias = aricDiasHasta(aricFinPeriodo(d.sem,d.anio));
   if(dias>20) return 'futura'; if(dias>=0) return 'soon'; return 'vencida';
 }
+// Lo que se debe es la DJ del ÚLTIMO período que ya abrió (mayo u octubre). Los
+// períodos anteriores no cuentan: el sistema genera todos desde la aprobación de la
+// licencia, y los viejos (de antes de llevar el registro acá) quedaban "sin presentar"
+// y prendían el ⚠ aunque la última DJ estuviera presentada.
+function aricDjActual(l){
+  const abiertas=(l.dj||[]).filter(d=>aricDiasHasta(aricFinPeriodo(d.sem,+d.anio))<=20)
+    .sort((x,y)=>(+x.anio)!==(+y.anio)?(+x.anio)-(+y.anio):(x.sem==='mayo'?0:1)-(y.sem==='mayo'?0:1));
+  return abiertas.length?abiertas[abiertas.length-1]:null;
+}
 function aricDjCuenta(l){ if(l.estado!=='aprobada') return 0;
-  return (l.dj||[]).filter(d=>{const v=aricDjVentana(d);return v==='soon'||v==='vencida';}).length; }
+  const d=aricDjActual(l); if(!d) return 0;
+  const v=aricDjVentana(d); return (v==='soon'||v==='vencida')?1:0; }
 
 // Genera períodos de DJ desde la aprobación en adelante
 function aricGenerarDJ(l){
@@ -13674,7 +13697,7 @@ function aricCliCard(c, idx){
   return `<div class="aric-ccard aric-borde-crm">
   <div class="aric-cchead">
   <div class="aric-cctop" onclick="aricAbrirDrawer('${c.licencias[0].id}')"><span class="aric-ccnom">${aricEsc(c.nombre)}</span>${n>1?`<span class="aric-multi">${n} lic.</span>`:''}
-  ${(function(){const djDebe=c.licencias.reduce((a,l)=>a+aricDjCuenta(l),0);return djDebe>0?`<span class="aric-djwarn" title="Debe ${djDebe} declaración jurada${djDebe>1?'s':''} (por vencer o vencida${djDebe>1?'s':''})">⚠</span>`:'';})()}
+  ${(function(){const djDebe=c.licencias.reduce((a,l)=>a+aricDjCuenta(l),0);return djDebe>0?`<span class="aric-djwarn" title="Debe ${djDebe} declaración jurada${djDebe>1?'s':''} (la del último período)">⚠</span>`:'';})()}
   <button class="aric-icobtn" title="Carpeta de Drive" onclick="event.stopPropagation();aricAbrirDrive('${c.id}')">📁</button></div>
   <div class="aric-fisc">
   <span class="aric-chip" onclick="aricCopiar('${aricEsc(c.cuit)}',event)"><small>CUIT</small>${c.cuit||'—'}</span>
@@ -13923,8 +13946,8 @@ function aricPintarDrawer(){
   ${ARIC_VIEW==='canamo'?`<div class="aric-sec"><h4>Declaraciones juradas</h4>
   ${l.estado!=='aprobada'?'<div class="aric-djnabox">Todavía no corresponde presentar DJ: la licencia no está aprobada.</div>':''}
   ${aricDjCuenta(l)>0?`<div class="aric-djwarn-leyenda"><span class="aric-djwarn">⚠</span> Este licenciatario <b>debe ${aricDjCuenta(l)} declaración jurada${aricDjCuenta(l)>1?'s':''}</b> (por vencer o vencida${aricDjCuenta(l)>1?'s':''}). El símbolo ⚠ rojo en el panel señala a los clientes con DJ pendientes.</div>`:''}
-  <div class="aric-djmini">${(l.dj||[]).map(d=>{const v=aricDjVentana(d);
-  const et=d.presentada?'<span class="ok">✓ '+aricFdmy(d.fecha)+'</span>':(v==='vencida'?'<span class="pend">○ vencida</span>':v==='soon'?'<span class="soon">○ por vencer</span>':'<span style="color:var(--tinta-suave)">○ futura</span>');
+  <div class="aric-djmini">${(l.dj||[]).map(d=>{const v=aricDjVentana(d);const act=aricDjActual(l);const vieja=v==='vencida'&&act&&act!==d;
+  const et=d.presentada?'<span class="ok">✓ '+aricFdmy(d.fecha)+'</span>':(vieja?'<span style="color:var(--tinta-suave)">○ sin registrar</span>':v==='vencida'?'<span class="pend">○ vencida</span>':v==='soon'?'<span class="soon">○ por vencer</span>':'<span style="color:var(--tinta-suave)">○ futura</span>');
   return `<div class="aric-djline"><span>${d.sem} ${d.anio}</span>${et}</div>`;}).join('')||'<span style="color:var(--tinta-suave);font-size:12px">Sin DJ registradas</span>'}</div>
   </div>`:''}
   ${aricDocsSecHTML(l)}
@@ -17506,6 +17529,7 @@ const COM_SOC_PERSONAS = [
   { id: 'naza',     nombre: 'Naza' },
   { id: 'priscila', nombre: 'Priscila' },
   { id: 'sofit',    nombre: 'Sofi T' },
+  { id: 'ori',      nombre: 'Ori' },                // escala de societaria (no el 5 % de judiciales)
   { id: 'sofig',    nombre: 'Sofi G', ex: true }   // ya no está: solo para lo histórico
 ];
 function comSocNombre(pid){ const p = COM_SOC_PERSONAS.find(x => x.id === pid); return p ? p.nombre : ''; }
@@ -19942,6 +19966,7 @@ function comKevOriDe(pid, ym, dolarRef){
     })
     .filter(Boolean)
     .concat(pid === 'kevin' ? comKevReuFilas(ym) : [])
+    .concat(pid === 'ori' ? comOriSocDe(ym, d) : [])
     .sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
 }
 // Una línea por reunión cobrada en el mes, con el 10 % que le toca a Kevin.
@@ -19956,6 +19981,14 @@ function comKevReuFilas(ym){
     cliente: f.cliente || '', monto: (f.monto || 0) * 0.10, montoOrig: (f.monto || 0) * 0.10,
     moneda: 'ARS', origen: 'jud', pct: '10 %', auto: true
   })).filter(x => x.monto > 0);
+}
+// Comisiones que Brenda le asignó a Ori en la caja societaria (escala de societaria)
+function comOriSocDe(ym, dolarRef){
+  if (typeof comSocAutoDe !== 'function') return [];
+  return comSocAutoDe('ori', ym, dolarRef).map(x => ({ ...x, montoOrig: x.monto, pct: null }));
+}
+function comOriSocTotalMes(ym, dolarRef){
+  return comOriSocDe(ym, dolarRef).reduce((a,x)=> a + (x.monto||0), 0);
 }
 function comKevOriTotalMes(pid, ym, dolarRef){
   return comKevOriDe(pid, ym, dolarRef).reduce((a,x)=> a + (x.monto||0), 0);
@@ -20002,10 +20035,11 @@ function renderCajaCom(){
   const tablero = gente.map(p => {
     const t = comTotalDeCualquiera(p.id, mes, dolarRef);
     const n = comDeCualquiera(p.id, mes, dolarRef).length;
+    const socOri = p.id === 'ori' ? comOriSocTotalMes(mes, dolarRef) : 0;
     return `<button type="button" class="fondo-card ${p.id === pid ? 'on' : ''}" onclick="cjComIr('${p.id}')">
       <span class="fc-nom">${esc(p.nombre)}</span>
       <span class="fc-num">$ ${fmtNumStr(Math.round(t))}</span>
-      <span class="fc-pie">${n} comisi${n === 1 ? 'ón' : 'ones'}</span>
+      <span class="fc-pie">${n} comisi${n === 1 ? 'ón' : 'ones'}${socOri > 0 ? ' · $ ' + fmtNumStr(Math.round(socOri)) + ' de societario' : ''}</span>
     </button>`;
   }).join('');
   const esPct = (pid === 'kevin' || pid === 'ori');
@@ -20013,8 +20047,8 @@ function renderCajaCom(){
   body.innerHTML = `
     <div class="cuota-hint" style="margin:0 0 12px">${esPct
       ? (modoOri
-          ? 'Comisión sobre los cobros marcados con «Comisión de Ori»: <b>5 %</b> de cada uno.'
-          : 'Comisión por porcentaje sobre cada cobro de esta caja: <b>Kevin 10 %</b>, o <b>5 % y 5 %</b> cuando el pago se marca como «Comisión de Ori».')
+          ? 'Comisión sobre los cobros marcados con «Comisión de Ori»: <b>5 %</b> de cada uno. También se suman las comisiones que te asignaron en la caja societaria (cada 200 USD de venta = $10.000).'
+          : 'Comisión por porcentaje sobre cada cobro de esta caja: <b>Kevin 10 %</b>, o <b>5 % y 5 %</b> cuando el pago se marca como «Comisión de Ori».' + (pid === 'ori' ? ' A Ori se le suman además las comisiones asignadas en la caja societaria, con la escala de societaria (cada 200 USD de venta = $10.000).' : ''))
       : 'La comisión se asigna al registrar el pago, con el selector «Asignar comisión a». Cada 200 USD de venta = $10.000, y en planes se imputa en la 1ª cuota. La venta de un abono también paga comisión, una sola vez, en el mes del alta. Se ven todas las fuentes juntas.'}</div>
     <div class="fondo-tablero" style="margin-bottom:14px">${tablero}</div>
     ${filas.length ? `<div style="overflow-x:auto"><table class="tabla-caja"><thead><tr>
@@ -20022,11 +20056,18 @@ function renderCajaCom(){
       </tr></thead><tbody>
       ${filas.map(c => `<tr>
         <td>${fmtFechaCortaCRM(c.fecha)}</td>
-        <td>${esPct ? `<span class="com-org jud">${c.pct}</span>` : comOrigenChip(c.origen)}</td>
+        <td>${esPct && c.pct ? `<span class="com-org jud">${c.pct}</span>` : comOrigenChip(c.origen)}</td>
         <td>${esc(c.concepto || '—')}${c.cliente && c.cliente !== c.concepto ? ` <span class="com-cli">${esc(c.cliente)}</span>` : ''}</td>
         <td class="monto">${csFmtMon(c.monto, 'ARS')}${c.moneda === 'USD' ? `<span class="com-usd-orig">u$s ${fmtNumStr(Math.round(c.montoOrig))} pesificados</span>` : ''}</td>
       </tr>`).join('')}
-      </tbody><tfoot><tr>
+      </tbody><tfoot>${(() => {
+        const socT = pid === 'ori' ? comOriSocTotalMes(mes, dolarRef) : 0;
+        return socT > 0 ? `<tr>
+        <td colspan="3" style="text-align:right;padding-top:8px;color:var(--tinta-suave)">Judicial (5 %):</td>
+        <td class="monto" style="padding-top:8px">$ ${fmtNumStr(Math.round(total - socT))}</td></tr><tr>
+        <td colspan="3" style="text-align:right;color:var(--tinta-suave)">Asignadas en societario:</td>
+        <td class="monto">$ ${fmtNumStr(Math.round(socT))}</td></tr>` : '';
+      })()}<tr>
         <td colspan="3" style="text-align:right;font-weight:700;padding-top:8px">Total del mes:</td>
         <td class="monto" style="font-weight:800;padding-top:8px">$ ${fmtNumStr(Math.round(total))}</td>
       </tr></tfoot></table></div>`
@@ -20049,7 +20090,8 @@ function renderCaja() {
   t.kArs += comKevReuMes(mes);                 // y su comisión del 10 %
   const totalPes = t.ars + t.usd * dolar;
   const kPes = t.kArs + t.kUsd * dolar;
-  const oPes = t.oArs + t.oUsd * dolar;
+  const oSoc = (typeof comOriSocTotalMes === 'function') ? comOriSocTotalMes(mes) : 0;   // asignadas en societario
+  const oPes = t.oArs + t.oUsd * dolar + oSoc;
 
   document.getElementById('cajaMesLabel').textContent = pagos.length + ' pago' + (pagos.length !== 1 ? 's' : '') + ' · ' + mesLargo(mes);
   try { renderReuCaja('judicial', mes, { tabla:'reuJudTabla', vacia:'reuJudVacia', mini:'reuJudMini' }); } catch(e) {}
@@ -20057,12 +20099,13 @@ function renderCaja() {
   if (modoOri) {
     document.getElementById('cajaTiles').innerHTML = `
       <div class="abo-kpi"><div class="lbl">Mi comisión del mes (ARS)</div><div class="val">$ ${fmtNumStr(t.oArs)}</div><div class="sub">${pagos.length} pago${pagos.length !== 1 ? 's' : ''} con comisión</div></div>
-      <div class="abo-kpi usd"><div class="lbl">Mi comisión del mes (USD)</div><div class="val">u$s ${fmtNumStr(t.oUsd)}</div><div class="sub">5 % de cada pago marcado</div></div>`;
+      <div class="abo-kpi usd"><div class="lbl">Mi comisión del mes (USD)</div><div class="val">u$s ${fmtNumStr(t.oUsd)}</div><div class="sub">5 % de cada pago marcado</div></div>
+      ${oSoc > 0 ? `<div class="abo-kpi neutral"><div class="lbl">Comisiones de societario</div><div class="val">$ ${fmtNumStr(Math.round(oSoc))}</div><div class="sub">asignadas en la caja societaria</div></div>` : ''}`;
   } else
   document.getElementById('cajaTiles').innerHTML = pesif ? `
     <div class="abo-kpi"><div class="lbl">Total del mes pesificado</div><div class="val">$ ${fmtNumStr(totalPes)}</div><div class="sub">$ ${fmtNumStr(t.ars)} + u$s ${fmtNumStr(t.usd)} × ${fmtNumStr(dolar)}</div></div>
     <div class="abo-kpi neutral"><div class="lbl">Comisión Kevin (pesificada)</div><div class="val">$ ${fmtNumStr(kPes)}</div><div class="sub">$ ${fmtNumStr(t.kArs)} · u$s ${fmtNumStr(t.kUsd)}</div></div>
-    <div class="abo-kpi neutral"><div class="lbl">Comisión Ori (pesificada)</div><div class="val">$ ${fmtNumStr(oPes)}</div><div class="sub">$ ${fmtNumStr(t.oArs)} · u$s ${fmtNumStr(t.oUsd)}</div></div>
+    <div class="abo-kpi neutral"><div class="lbl">Comisión Ori (pesificada)</div><div class="val">$ ${fmtNumStr(Math.round(oPes))}</div><div class="sub">$ ${fmtNumStr(t.oArs)} · u$s ${fmtNumStr(t.oUsd)}${oSoc > 0 ? ' · $ ' + fmtNumStr(Math.round(oSoc)) + ' de societario' : ''}</div></div>
     <div class="abo-kpi sello"><div class="lbl">Pagos registrados</div><div class="val">${pagos.length}</div><div class="sub">${pagos.filter(p => CAJA_ADJ[p.id]).length} con comprobante · ${pagos.filter(p => p.revisado).length} revisados</div></div>` : `
     <div class="abo-kpi"><div class="lbl">Ingresos en pesos</div><div class="val">$ ${fmtNumStr(t.ars)}</div><div class="sub">${pagos.filter(p => p.moneda !== 'USD').length} pago${pagos.filter(p => p.moneda !== 'USD').length !== 1 ? 's' : ''}</div></div>
     <div class="abo-kpi usd"><div class="lbl">Ingresos en dólares</div><div class="val">u$s ${fmtNumStr(t.usd)}</div><div class="sub">${pagos.filter(p => p.moneda === 'USD').length} pago${pagos.filter(p => p.moneda === 'USD').length !== 1 ? 's' : ''}</div></div>
@@ -20437,7 +20480,8 @@ function equipoComisionesMes(pid, ym){
   if (p.fuente === 'jud'){
     if (typeof pagosDelMes !== 'function' || typeof totalesCaja !== 'function') return 0;
     const t = totalesCaja(pagosDelMes(ym));
-    if (p.id === 'ori') return (t.oArs || 0) + (t.oUsd || 0) * dolar;
+    if (p.id === 'ori') return (t.oArs || 0) + (t.oUsd || 0) * dolar
+      + ((typeof comOriSocTotalMes === 'function') ? comOriSocTotalMes(ym, dolar) : 0);
     // Kevin: se delega en la MISMA función que usa la caja judicial y su sueldo, en
     // lugar de recalcularlo acá. Antes esta cuenta omitía las reuniones y Control
     // financiero mostraba un número distinto al de la caja para el mismo mes.
@@ -26185,7 +26229,7 @@ function accObs(c, editar) {
 // Si alguien abre el sistema desde un acceso directo y le aparece una versión vieja
 // (o deja la pestaña abierta varios días), se detecta acá y se recarga sola: así
 // nadie trabaja ni guarda cambios sobre una versión desactualizada.
-const APP_BUILD = '202611301045';
+const APP_BUILD = '202612071245';
 (function(){
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
   const CLAVE = 'welegal-recarga-version';
