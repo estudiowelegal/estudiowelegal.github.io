@@ -13078,9 +13078,14 @@ const ARIC_ESEQ = ['en_tramite','a_subsanar','aprobada','rechazada','cancelada']
 // ── Ventana de vencimiento de DJ (mayo/octubre; avisar 20 días antes) ──
 function aricFinPeriodo(sem,anio){ return sem==='mayo'?new Date(anio,4,31):new Date(anio,9,31); }
 function aricDiasHasta(f){ return Math.ceil((f-aricHoy())/86400000); }
+// DJ tolerante a cómo se haya cargado: "Octubre"/" octubre ", año como texto,
+// presentada como true/"true"/"si" o solo con fecha de presentación.
+function aricDjSem(d){ return String((d&&d.sem)||'').trim().toLowerCase().startsWith('may')?'mayo':'octubre'; }
+function aricDjPres(d){ if(!d) return false; const p=d.presentada;
+  return p===true||p===1||/^(true|si|sí|1|presentada)$/i.test(String(p==null?'':p).trim())||!!String(d.fecha||'').trim(); }
 function aricDjVentana(d){
-  if(d.presentada) return 'ok';
-  const dias = aricDiasHasta(aricFinPeriodo(d.sem,d.anio));
+  if(aricDjPres(d)) return 'ok';
+  const dias = aricDiasHasta(aricFinPeriodo(aricDjSem(d),+d.anio));
   if(dias>20) return 'futura'; if(dias>=0) return 'soon'; return 'vencida';
 }
 // Lo que se debe es la DJ del ÚLTIMO período que ya abrió (mayo u octubre). Los
@@ -13088,11 +13093,14 @@ function aricDjVentana(d){
 // licencia, y los viejos (de antes de llevar el registro acá) quedaban "sin presentar"
 // y prendían el ⚠ aunque la última DJ estuviera presentada.
 function aricDjActual(l){
-  const abiertas=(l.dj||[]).filter(d=>aricDiasHasta(aricFinPeriodo(d.sem,+d.anio))<=20)
-    .sort((x,y)=>(+x.anio)!==(+y.anio)?(+x.anio)-(+y.anio):(x.sem==='mayo'?0:1)-(y.sem==='mayo'?0:1));
-  return abiertas.length?abiertas[abiertas.length-1]:null;
+  const abiertas=(l.dj||[]).filter(d=>d&&+d.anio&&aricDiasHasta(aricFinPeriodo(aricDjSem(d),+d.anio))<=20)
+    .sort((x,y)=>(+x.anio)!==(+y.anio)?(+x.anio)-(+y.anio):(aricDjSem(x)==='mayo'?0:1)-(aricDjSem(y)==='mayo'?0:1));
+  if(!abiertas.length) return null;
+  const ult=abiertas[abiertas.length-1];
+  // Si ese período quedó cargado dos veces (una vacía y otra presentada), manda la presentada
+  return abiertas.find(d=>+d.anio===+ult.anio&&aricDjSem(d)===aricDjSem(ult)&&aricDjPres(d))||ult;
 }
-function aricDjCuenta(l){ if(l.estado!=='aprobada') return 0;
+function aricDjCuenta(l){ if(String(l.estado||'').trim().toLowerCase()!=='aprobada') return 0;
   const d=aricDjActual(l); if(!d) return 0;
   const v=aricDjVentana(d); return (v==='soon'||v==='vencida')?1:0; }
 
@@ -13101,7 +13109,7 @@ function aricGenerarDJ(l){
   if(l.estado!=='aprobada'||!l.fechaAprob) return;
   const fa=new Date(l.fechaAprob), desde=fa.getFullYear(), hasta=aricHoy().getFullYear()+1;
   l.dj=l.dj||[];
-  const tiene=(s,a)=>l.dj.some(d=>d.sem===s&&+d.anio===a);
+  const tiene=(s,a)=>l.dj.some(d=>aricDjSem(d)===s&&+d.anio===a);
   for(let a=desde;a<=hasta;a++){
     [['mayo',4],['octubre',9]].forEach(([sem,mes])=>{
       if(new Date(a,mes,31)>=fa && !tiene(sem,a)) l.dj.push({sem,anio:a,fecha:'',exp:'',presentada:false});
@@ -13947,7 +13955,7 @@ function aricPintarDrawer(){
   ${l.estado!=='aprobada'?'<div class="aric-djnabox">Todavía no corresponde presentar DJ: la licencia no está aprobada.</div>':''}
   ${aricDjCuenta(l)>0?`<div class="aric-djwarn-leyenda"><span class="aric-djwarn">⚠</span> Este licenciatario <b>debe ${aricDjCuenta(l)} declaración jurada${aricDjCuenta(l)>1?'s':''}</b> (por vencer o vencida${aricDjCuenta(l)>1?'s':''}). El símbolo ⚠ rojo en el panel señala a los clientes con DJ pendientes.</div>`:''}
   <div class="aric-djmini">${(l.dj||[]).map(d=>{const v=aricDjVentana(d);const act=aricDjActual(l);const vieja=v==='vencida'&&act&&act!==d;
-  const et=d.presentada?'<span class="ok">✓ '+aricFdmy(d.fecha)+'</span>':(vieja?'<span style="color:var(--tinta-suave)">○ sin registrar</span>':v==='vencida'?'<span class="pend">○ vencida</span>':v==='soon'?'<span class="soon">○ por vencer</span>':'<span style="color:var(--tinta-suave)">○ futura</span>');
+  const et=aricDjPres(d)?'<span class="ok">✓ '+aricFdmy(d.fecha)+'</span>':(vieja?'<span style="color:var(--tinta-suave)">○ sin registrar</span>':v==='vencida'?'<span class="pend">○ vencida</span>':v==='soon'?'<span class="soon">○ por vencer</span>':'<span style="color:var(--tinta-suave)">○ futura</span>');
   return `<div class="aric-djline"><span>${d.sem} ${d.anio}</span>${et}</div>`;}).join('')||'<span style="color:var(--tinta-suave);font-size:12px">Sin DJ registradas</span>'}</div>
   </div>`:''}
   ${aricDocsSecHTML(l)}
@@ -14202,7 +14210,7 @@ function aricBadgeVenc(per){ const [sem,anio]=per.split(' '); const dias=aricDia
   return '<span class="aric-bv aric-bv-fut">abre '+(dias-20)+'d</span>'; }
 function aricDjHTML(){
   const pers=aricPeriodos(); if(!ARIC_PER||!pers.includes(ARIC_PER)) ARIC_PER=pers[0]||'';
-  const cards=pers.map(p=>{const its=aricDjDe(p); const ok=its.filter(x=>x.d.presentada).length;
+  const cards=pers.map(p=>{const its=aricDjDe(p); const ok=its.filter(x=>aricDjPres(x.d)).length;
     return `<div class="aric-percard ${ARIC_PER===p?'on':''}" onclick="ARIC_PER='${p}';renderAric()">
     <h3>${p}${aricBadgeVenc(p)}</h3><div class="aric-pbar"><i style="width:${its.length?Math.round(ok/its.length*100):0}%"></i></div>
     <small>${ok} de ${its.length} presentadas</small></div>`;}).join('');
@@ -14219,15 +14227,15 @@ function aricDjHTML(){
   if(ARIC_FTIPODJ) its=its.filter(x=>aricNorm(x.l.tipo).startsWith(ARIC_FTIPODJ));
   if(ARIC_FCLIDJ) its=its.filter(x=>x.c.nombre===ARIC_FCLIDJ);
   const filas=its.map(x=>{const v=aricDjVentana(x.d);
-    const est=x.d.presentada?'<span class="aric-stok">✓ Presentada</span>':(v==='vencida'?'<span class="aric-stpend">○ Vencida</span>':v==='soon'?'<span style="color:var(--warn);font-weight:600">○ Por vencer</span>':'<span style="color:var(--tinta-suave)">○ Futura</span>');
+    const est=aricDjPres(x.d)?'<span class="aric-stok">✓ Presentada</span>':(v==='vencida'?'<span class="aric-stpend">○ Vencida</span>':v==='soon'?'<span style="color:var(--warn);font-weight:600">○ Por vencer</span>':'<span style="color:var(--tinta-suave)">○ Futura</span>');
     return `<tr><td class="aric-td-cli" style="font-weight:600">${aricEsc(x.c.nombre)}</td>
     <td><span class="aric-pill aric-p-tipo">${x.l.tipo}</span></td>
     <td>${est}</td><td>${aricFdmy(x.d.fecha)||'—'}</td><td class="aric-mono">${x.d.exp||'—'}</td>
-    <td>${x.d.presentada?'':`<span class="aric-lnk" onclick="aricAbrirModalDJ('${x.l.id}','${x.d.sem}',${x.d.anio})">registrar →</span>`}</td>
-    <td>${x.d.presentada?'':`<button class="aric-wa-fila" title="Avisar al cliente por WhatsApp" onclick="aricAvisarClienteDJ('${x.l.id}','${x.d.sem}')"><img src="${WA_LOGO_B64}" class="wa-ico" alt="WhatsApp"></button>`}</td></tr>`;}).join('');
+    <td>${aricDjPres(x.d)?'':`<span class="aric-lnk" onclick="aricAbrirModalDJ('${x.l.id}','${x.d.sem}',${x.d.anio})">registrar →</span>`}</td>
+    <td>${aricDjPres(x.d)?'':`<button class="aric-wa-fila" title="Avisar al cliente por WhatsApp" onclick="aricAvisarClienteDJ('${x.l.id}','${x.d.sem}')"><img src="${WA_LOGO_B64}" class="wa-ico" alt="WhatsApp"></button>`}</td></tr>`;}).join('');
   return `<div class="aric-pergrid">${cards}</div>${filtro}
   <div class="aric-panel"><div class="aric-panelh"><h3 style="text-transform:capitalize">${ARIC_PER}</h3>
-  <span class="mini">${its.filter(x=>x.d.presentada).length}/${its.length} presentadas</span></div>
+  <span class="mini">${its.filter(x=>aricDjPres(x.d)).length}/${its.length} presentadas</span></div>
   <div style="overflow-x:auto"><table class="aric-tabla">
   <thead><tr><th>Cliente</th><th>Tipo</th><th>Estado</th><th>Fecha</th><th>Expediente</th><th></th><th></th></tr></thead>
   <tbody>${filas||'<tr><td colspan="7" class="aric-empty">Sin DJ en este período</td></tr>'}</tbody></table></div></div>
@@ -14256,7 +14264,7 @@ function aricGuardarModalDJ(){
   const [sem,anio]=document.getElementById('amPer').value.split(' ');
   const f=document.getElementById('amFecha').value, e=document.getElementById('amExp').value.trim();
   if(!f){ aricToast('Cargá la fecha'); return; }
-  l.dj=l.dj||[]; const ex=l.dj.find(d=>d.sem===sem&&String(d.anio)===String(anio));
+  l.dj=l.dj||[]; const ex=l.dj.find(d=>aricDjSem(d)===aricDjSem({sem})&&String(d.anio)===String(anio));
   if(ex){ ex.presentada=true; ex.fecha=f; ex.exp=e; } else l.dj.push({sem,anio:+anio,fecha:f,exp:e,presentada:true});
   saveAricLocal(); sbPushAric(c,l);
   aricCerrarModalDJ(); renderAric(); aricToast('DJ registrada');
@@ -26229,7 +26237,7 @@ function accObs(c, editar) {
 // Si alguien abre el sistema desde un acceso directo y le aparece una versión vieja
 // (o deja la pestaña abierta varios días), se detecta acá y se recarga sola: así
 // nadie trabaja ni guarda cambios sobre una versión desactualizada.
-const APP_BUILD = '202612071245';
+const APP_BUILD = '202612091100';
 (function(){
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
   const CLAVE = 'welegal-recarga-version';
